@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Discovery Server — Dashboard</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Segoe UI', sans-serif; background: #0f172a; color: #e2e8f0; padding: 24px; }
+    h1 { font-size: 1.6rem; margin-bottom: 4px; color: #7dd3fc; }
+    .subtitle { font-size: 0.85rem; color: #64748b; margin-bottom: 24px; }
+    .grid-stats { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 28px; }
+    .stat-card { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 16px 24px; min-width: 150px; }
+    .stat-card .value { font-size: 2rem; font-weight: bold; color: #38bdf8; }
+    .stat-card .label { font-size: 0.78rem; color: #94a3b8; margin-top: 4px; }
+    .section-title { font-size: 1rem; font-weight: 600; color: #94a3b8; margin-bottom: 12px; text-transform: uppercase; letter-spacing: 0.05em; }
+    .service-block { background: #1e293b; border: 1px solid #334155; border-radius: 10px; margin-bottom: 20px; overflow: hidden; }
+    .service-header { background: #0f2744; padding: 12px 20px; display: flex; align-items: center; gap: 12px; }
+    .service-name { font-size: 1.1rem; font-weight: 700; color: #7dd3fc; }
+    .badge { background: #1d4ed8; color: #bfdbfe; font-size: 0.72rem; padding: 2px 10px; border-radius: 999px; }
+    .badge.green { background: #166534; color: #bbf7d0; }
+    .rr-bar-wrap { padding: 12px 20px 6px; }
+    .rr-label { font-size: 0.75rem; color: #64748b; margin-bottom: 6px; }
+    .rr-bar { display: flex; gap: 6px; flex-wrap: wrap; }
+    .rr-slot {
+      height: 28px; min-width: 28px; border-radius: 6px; background: #334155;
+      border: 2px solid transparent; display: flex; align-items: center;
+      justify-content: center; font-size: 0.72rem; color: #94a3b8; padding: 0 8px;
+    }
+    .rr-slot.active { background: #1d4ed8; border-color: #60a5fa; color: #fff; font-weight: bold; }
+    table { width: 100%; border-collapse: collapse; }
+    th { text-align: left; padding: 8px 20px; font-size: 0.75rem; color: #64748b; border-bottom: 1px solid #334155; }
+    td { padding: 10px 20px; font-size: 0.82rem; border-bottom: 1px solid #1e2a3a; }
+    td:last-child { text-align: right; }
+    .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #22c55e; margin-right: 6px; }
+    .id-chip { background: #334155; padding: 2px 8px; border-radius: 4px; font-family: monospace; font-size: 0.78rem; }
+    .empty { text-align: center; padding: 40px; color: #475569; font-size: 0.9rem; }
+    .last-update { font-size: 0.75rem; color: #334155; margin-top: 24px; }
+    .sub-label { padding: 10px 20px 4px; font-size: 0.75rem; color: #64748b; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; }
+  </style>
+</head>
+<body>
+  <h1>🛰 Discovery Server</h1>
+  <p class="subtitle">Dashboard de servicios y balanceo de carga</p>
+
+  <!-- Tarjetas de estadisticas globales -->
+  <div class="grid-stats" id="statsRow"></div>
+
+  <div class="section-title">Servicios registrados</div>
+
+  <!-- Bloques de cada servicio con workers y clientes -->
+  <div id="serviciosContainer"><p class="empty">Cargando...</p></div>
+
+  <p class="last-update" id="lastUpdate"></p>
+
+  <script>
+    // 1 - Pedir el estado al servidor cada 3 segundos
+    const fetchStatus = async () => {
+      try {
+        const res  = await fetch('/api/status');
+        const data = await res.json();
+        renderStats(data.stats);
+        renderServicios(data.servicios);
+        document.getElementById('lastUpdate').textContent =
+          'Ultima actualizacion: ' + new Date().toLocaleTimeString();
+      } catch (e) {
+        document.getElementById('serviciosContainer').innerHTML =
+          '<p class="empty">Error conectando al servidor...</p>';
+      }
+    };
+
+    // 2 - Renderizar las tarjetas de estadisticas globales
+    const renderStats = (s) => {
+      document.getElementById('statsRow').innerHTML = [
+        { label: 'Servicios',           value: s.serviciosRegistrados },
+        { label: 'Clientes conectados', value: s.clientesConectados },
+        { label: 'Requests ruteados',   value: s.totalRequestsRoutados },
+        { label: 'Requests pendientes', value: s.requestsPendientes },
+        { label: 'Uptime',              value: s.uptime },
+      ].map(c => `
+        <div class="stat-card">
+          <div class="value">${c.value}</div>
+          <div class="label">${c.label}</div>
+        </div>`).join('');
+    };
+
+    // 3 - Renderizar un bloque por cada servicio registrado
+    const renderServicios = (servicios) => {
+      const keys = Object.keys(servicios);
+      if (keys.length === 0) {
+        document.getElementById('serviciosContainer').innerHTML =
+          '<p class="empty">No hay servicios registrados todavia.</p>';
+        return;
+      }
+
+      document.getElementById('serviciosContainer').innerHTML = keys.map(nombre => {
+        const svc = servicios[nombre];
+        const cantClientes = svc.clientesConectados;
+
+        // 4 - Slots del round-robin, el activo se resalta en azul
+        const slots = svc.instancias.map((inst, i) => `
+          <div class="rr-slot ${i === svc.roundRobinActual ? 'active' : ''}"
+               title="Worker ${inst.id}">#${i}</div>`).join('')
+          || '<span style="color:#475569;font-size:0.75rem">sin workers</span>';
+
+        // 5 - Filas de la tabla de workers (los que procesan)
+        const filasWorkers = svc.instancias.map(inst => `
+          <tr>
+            <td><span class="dot"></span><span class="id-chip">${inst.id}</span></td>
+            <td>${inst.ip || '-'}</td>
+            <td>${inst.connectedAt ? new Date(inst.connectedAt).toLocaleTimeString() : '-'}</td>
+            <td>${inst.requestsAtendidos}</td>
+          </tr>`).join('')
+          || '<tr><td colspan="4" style="text-align:center;color:#475569;padding:12px">Sin workers registrados</td></tr>';
+
+        // 6 - Filas de la tabla de clientes (los que consumen)
+        const filasClientes = (svc.clientes || []).map(c => `
+          <tr>
+            <td><span class="dot" style="background:#f59e0b"></span><span class="id-chip">${c.id}</span></td>
+            <td>${c.ip || '-'}</td>
+            <td>${c.desde ? new Date(c.desde).toLocaleTimeString() : '-'}</td>
+            <td>—</td>
+          </tr>`).join('')
+          || '<tr><td colspan="4" style="text-align:center;color:#475569;padding:12px">Sin clientes conectados</td></tr>';
+
+        // 7 - Armar el bloque HTML del servicio
+        return `
+          <div class="service-block">
+            <div class="service-header">
+              <span class="service-name">${nombre}</span>
+              <span class="badge ${svc.instanciasActivas > 0 ? 'green' : ''}">
+                ${svc.instanciasActivas} worker${svc.instanciasActivas !== 1 ? 's' : ''}
+              </span>
+              <span class="badge" style="background:${cantClientes > 0 ? '#78350f' : '#1e293b'};color:${cantClientes > 0 ? '#fde68a' : '#64748b'}">
+                ${cantClientes} cliente${cantClientes !== 1 ? 's' : ''}
+              </span>
+            </div>
+            <div class="rr-bar-wrap">
+              <div class="rr-label">Round-robin — proximo worker en azul:</div>
+              <div class="rr-bar">${slots}</div>
+            </div>
+            <div class="sub-label">Workers (procesan los requests)</div>
+            <table>
+              <thead><tr><th>ID</th><th>IP</th><th>Conectado desde</th><th>Requests atendidos</th></tr></thead>
+              <tbody>${filasWorkers}</tbody>
+            </table>
+            <div class="sub-label">Clientes conectados (consumen el servicio)</div>
+            <table>
+              <thead><tr><th>ID</th><th>IP</th><th>Conectado desde</th><th></th></tr></thead>
+              <tbody>${filasClientes}</tbody>
+            </table>
+          </div>`;
+      }).join('');
+    };
+
+    // 8 - Arrancar el polling al cargar la pagina
+    fetchStatus();
+    setInterval(fetchStatus, 3000);
+  </script>
+</body>
+</html>
+
