@@ -1,6 +1,7 @@
 # 🛰 Discovery Server & Microservices Handler
 
-[readme/2026-04-22 10_37_09.jpg]
+![Dashboard del Sistema](readme/2026-04-22%2010_37_09.jpg)
+
 Este proyecto implementa un sistema de **Service Discovery** y **Balanceo de Carga** utilizando WebSockets para la comunicación entre servicios y una interfaz web para el monitoreo.
 
 ## 🏗 Arquitectura del Sistema
